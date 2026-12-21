@@ -1,0 +1,9 @@
+{
+  "name": "Swiss Charge Map",
+  "short_name": "Charge Map",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#10231c",
+  "theme_color": "#10231c",
+  "description": "Private map of Swiss charging prices for Tesla, JOYA and eCarUp."
+}
