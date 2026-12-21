@@ -22,8 +22,5 @@
       "binding": "STATIONS",
       "id": "4deb094fbd7846849c5efe22c614fb61"
     }
-  ],
-  "secrets": {
-    "required": ["APP_PASSWORD", "SESSION_SECRET"]
-  }
+  ]
 }
