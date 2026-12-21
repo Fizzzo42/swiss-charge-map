@@ -1,22 +1,16 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import cookieParser from "cookie-parser";
 import express from "express";
 import { getSnapshot } from "./store.ts";
 
 loadEnv();
 
 const PORT = Number(process.env.PORT || 8787);
-const PASSWORD = process.env.APP_PASSWORD || "change-me";
-const SESSION_SECRET = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
-const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-const COOKIE = "scm_session";
 
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json());
-app.use(cookieParser());
 
 function loadEnv() {
   const envPath = path.resolve(".env");
@@ -32,71 +26,22 @@ function loadEnv() {
   }
 }
 
-function sign(value: string): string {
-  return createHmac("sha256", SESSION_SECRET).update(value).digest("hex");
-}
-
-function makeSession(): string {
-  const payload = `ok.${Date.now()}`;
-  return `${payload}.${sign(payload)}`;
-}
-
-function validSession(token: string | undefined): boolean {
-  if (!token) return false;
-  const parts = token.split(".");
-  if (parts.length !== 3) return false;
-  const issuedAt = Number(parts[1]);
-  if (!Number.isFinite(issuedAt) || Date.now() - issuedAt > SESSION_MAX_AGE_MS) return false;
-  const payload = `${parts[0]}.${parts[1]}`;
-  const expected = sign(payload);
-  const actual = parts[2];
-  if (expected.length !== actual.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual)) && parts[0] === "ok";
-}
-
-function cookieSecure(req: express.Request): boolean {
-  return req.secure || req.headers["x-forwarded-proto"] === "https";
-}
-
-function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (validSession(req.cookies?.[COOKIE])) {
-    next();
-    return;
-  }
-  res.status(401).json({ error: "Authentication required" });
+function authorizedRefresh(req: express.Request): boolean {
+  const expected = process.env.REFRESH_SECRET?.trim() ?? "";
+  if (!expected) return false;
+  const header = req.header("authorization") ?? "";
+  const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
+  const provided = match?.[1] ?? "";
+  const left = createHash("sha256").update(provided).digest();
+  const right = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(left, right);
 }
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
 
-app.post("/api/login", (req, res) => {
-  const password = String(req.body?.password ?? "");
-  const left = createHmac("sha256", SESSION_SECRET).update(password).digest();
-  const right = createHmac("sha256", SESSION_SECRET).update(PASSWORD).digest();
-  if (!timingSafeEqual(left, right)) {
-    res.status(401).json({ error: "Wrong password" });
-    return;
-  }
-  res.cookie(COOKIE, makeSession(), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: cookieSecure(req),
-    maxAge: SESSION_MAX_AGE_MS,
-  });
-  res.json({ ok: true });
-});
-
-app.post("/api/logout", (_req, res) => {
-  res.clearCookie(COOKIE);
-  res.json({ ok: true });
-});
-
-app.get("/api/session", (req, res) => {
-  res.json({ authenticated: validSession(req.cookies?.[COOKIE]) });
-});
-
-app.get("/api/stations", requireAuth, async (_req, res) => {
+app.get("/api/stations", async (_req, res) => {
   try {
     const snapshot = await getSnapshot();
     res.json(snapshot);
@@ -105,13 +50,21 @@ app.get("/api/stations", requireAuth, async (_req, res) => {
   }
 });
 
-app.post("/api/refresh", requireAuth, async (_req, res) => {
+app.post("/api/refresh", async (req, res) => {
+  if (!authorizedRefresh(req)) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
   try {
     const snapshot = await getSnapshot(true);
     res.json(snapshot);
   } catch (error) {
     res.status(502).json({ error: error instanceof Error ? error.message : "Could not refresh stations" });
   }
+});
+
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "Not found" });
 });
 
 if (process.env.NODE_ENV === "production") {

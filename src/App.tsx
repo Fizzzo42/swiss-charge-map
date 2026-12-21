@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { getSession, loadStations, login, refreshStations } from "./api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { loadStations } from "./api";
 import { MapView } from "./MapView";
 import { searchPlaces } from "./places";
 import {
@@ -28,13 +28,9 @@ const DEFAULT_FILTERS: Filters = {
 };
 
 export default function App() {
-  const [ready, setReady] = useState(false);
-  const [authed, setAuthed] = useState(false);
-  const [password, setPassword] = useState("");
-  const [loginError, setLoginError] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selected, setSelected] = useState<Station | null>(null);
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
@@ -51,20 +47,11 @@ export default function App() {
   const whenLabel = `${dayOffset === 0 ? "today" : "tomorrow"} ${formatClock(minutes)}`;
 
   useEffect(() => {
-    getSession()
-      .then(setAuthed)
-      .catch(() => setAuthed(false))
-      .finally(() => setReady(true));
-  }, []);
-
-  useEffect(() => {
-    if (!authed) return;
-    setLoading(true);
     loadStations()
       .then(setSnapshot)
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [authed]);
+  }, []);
 
   useEffect(() => {
     if (!followNow) return;
@@ -149,29 +136,6 @@ export default function App() {
     setPage("map");
   }
 
-  async function onLogin(event: FormEvent) {
-    event.preventDefault();
-    setLoginError("");
-    try {
-      await login(password);
-      setAuthed(true);
-    } catch (err) {
-      setLoginError(err instanceof Error ? err.message : "Login failed");
-    }
-  }
-
-  async function onRefresh() {
-    setLoading(true);
-    setError("");
-    try {
-      setSnapshot(await refreshStations());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Refresh failed");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   function locate() {
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
@@ -181,31 +145,6 @@ export default function App() {
       },
       () => setError("Location permission was denied."),
       { enableHighAccuracy: true, timeout: 10000 },
-    );
-  }
-
-  if (!ready) return <div className="boot">Loading…</div>;
-
-  if (!authed) {
-    return (
-      <main className="login">
-        <form onSubmit={onLogin} className="login-card">
-          <p className="eyebrow">Private map</p>
-          <h1>Swiss Charge Map</h1>
-          <p>Compare charging prices across Switzerland by place, network and time of day.</p>
-          <label>
-            Password
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoFocus
-            />
-          </label>
-          {loginError ? <p className="error">{loginError}</p> : null}
-          <button type="submit">Open map</button>
-        </form>
-      </main>
     );
   }
 
@@ -224,9 +163,6 @@ export default function App() {
             Prices
           </button>
           <button type="button" onClick={locate}>Near me</button>
-          <button type="button" onClick={onRefresh} disabled={loading}>
-            {loading ? "Updating…" : "Refresh"}
-          </button>
         </div>
       </header>
 
